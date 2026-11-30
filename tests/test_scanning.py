@@ -65,9 +65,25 @@ class ScanningTests(unittest.TestCase):
         self.assertEqual(request.call_count, 1)
 
     def test_buff_business_error_is_not_empty_success(self):
-        with patch('scanner.clients._get_json', return_value={'code': 'Login Required'}):
-            with self.assertRaises(RemoteAPIError):
+        with patch('scanner.clients._get_json', return_value={'code': 'Login Required', 'error': '请先登录'}):
+            with self.assertRaises(RemoteAPIError) as caught:
                 BuffClient(self.settings).item_by_hash_name('A')
+        self.assertEqual(caught.exception.status_code, 401)
+        self.assertIn('Cookie 不完整', str(caught.exception))
+
+    def test_buff_login_error_takes_priority_over_steam_warning(self):
+        with patch('scanner.service.SteamClient') as steam_cls, patch('scanner.service.BuffClient') as buff_cls:
+            steam = steam_cls.return_value
+            steam.stats = {'steam_raw': 1, 'steam_candidates': 1, 'steam_success': 1}
+            steam.issues = ['Steam 热榜使用旧缓存：HTTP 429']
+            steam.top_by_volume.return_value = [self.quote('A')]
+            buff = buff_cls.return_value
+            buff.raw_count = 0
+            buff.item_by_hash_name.side_effect = RemoteAPIError('BUFF 登录已失效或 Cookie 不完整', 401)
+            with self.assertRaises(RemoteAPIError):
+                ScannerService(self.settings, self.db).scan()
+        run = self.db.latest_run()
+        self.assertIn('BUFF A：BUFF 登录已失效或 Cookie 不完整', run['error'])
 
     def test_partial_preserves_old_and_stops_on_rate_limit(self):
         self.db.save_quotes(self.db.start_run('live'), [self.quote('old')])

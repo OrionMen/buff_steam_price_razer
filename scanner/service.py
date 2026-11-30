@@ -46,7 +46,12 @@ class ScannerService:
                 details["counts"].update(buff_attempted=attempted, buff_raw=buff.raw_count,
                                          buff_matched=len(quotes), buff_unattempted=len(steam_items) - attempted)
                 if not quotes:
-                    raise RemoteAPIError("本轮未取得可用结果，已保留旧报价；" + (details["issues"][0] if details["issues"] else "未返回候选"))
+                    buff_issue = next(
+                        (issue for issue in reversed(details["issues"]) if issue.startswith("BUFF ")),
+                        None,
+                    )
+                    primary_issue = buff_issue or (details["issues"][0] if details["issues"] else "未返回候选")
+                    raise RemoteAPIError("本轮未取得可用结果，已保留旧报价；" + primary_issue)
             partial = bool(details["issues"])
             self.database.save_quotes(run_id, quotes, replace=not self.settings.is_demo and not partial)
             saved_count = len(quotes)

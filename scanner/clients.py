@@ -100,7 +100,15 @@ class BuffClient:
             try:
                 payload = _get_json(url, headers, attempts=1)
                 if payload.get("code") != "OK":
-                    raise RemoteAPIError("BUFF 返回业务错误，请检查登录状态或稍后重试")
+                    code = str(payload.get("code") or "未知错误")
+                    message = str(payload.get("error") or payload.get("message") or payload.get("msg") or "")
+                    if code.lower() == "login required":
+                        raise RemoteAPIError(
+                            "BUFF 登录已失效或 Cookie 不完整（请先登录）；请从已登录页面的网络请求头中重新复制完整 Cookie",
+                            401,
+                        )
+                    detail = f"{code}{f'：{message}' if message else ''}"
+                    raise RemoteAPIError(f"BUFF 返回业务错误（{detail}）")
                 self.raw_count += len((payload.get("data") or {}).get("items") or [])
                 return payload
             except RemoteAPIError as exc:
